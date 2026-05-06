@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lari dari Serigala!</title>
+    <style>
+        /* === DESAIN & TEMA === */
+        :root {
+            --lightness: 50%; /* Nilai awal untuk kecerahan hutan */
+        }
+
+        body {
+            font-family: 'Comic Sans MS', cursive, sans-serif;
+            text-align: center;
+            margin: 0;
+            padding: 0;
+            /* Latar belakang transisi warna secara dinamis menggunakan variabel */
+            background-color: hsl(120, 40%, var(--lightness));
+            transition: background-color 1s linear;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            color: #fff;
+            text-shadow: 1px 1px 2px #000;
+        }
+
+        #game-container {
+            background: rgba(0, 0, 0, 0.4);
+            padding: 20px;
+            border-radius: 15px;
+            width: 90%;
+            max-width: 500px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        }
+
+        /* === MEKANIK KEJAR-KEJARAN (VISUAL) === */
+        #track {
+            position: relative;
+            height: 60px;
+            background: #654321;
+            border-radius: 10px;
+            margin: 20px 0;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+        }
+
+        #wolf, #human {
+            font-size: 30px;
+            position: absolute;
+            transition: left 0.3s ease;
+        }
+
+        #wolf { left: 0%; }
+        #human { right: 5%; } /* Orang diam di sisi kanan, Serigala yang mendekat */
+
+        /* === TAMPILAN SOAL & TOMBOL === */
+        #question-box {
+            font-size: 20px;
+            margin-bottom: 20px;
+            min-height: 60px;
+        }
+
+        .shape {
+            display: inline-block;
+            margin: 10px auto;
+        }
+
+        .circle { width: 50px; height: 50px; border-radius: 50%; background: #ffeb3b; }
+        .square { width: 50px; height: 50px; background: #f44336; }
+        .triangle { width: 0; height: 0; border-left: 25px solid transparent; border-right: 25px solid transparent; border-bottom: 50px solid #2196f3; }
+
+        .btn-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        button.answer-btn {
+            background: #ff9800;
+            border: none;
+            color: white;
+            padding: 15px;
+            font-size: 18px;
+            border-radius: 10px;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #e65100;
+            transition: transform 0.1s;
+        }
+
+        button.answer-btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 0 0 #e65100;
+        }
+
+        #game-over {
+            display: none;
+            margin-top: 20px;
+        }
+
+        button#restart-btn {
+            background: #4CAF50;
+            border: none;
+            color: white;
+            padding: 10px 20px;
+            font-size: 18px;
+            border-radius: 10px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <h2>Lari dari Serigala! 🐺🏃</h2>
+        <p>Jarak: <span id="distance-display">20</span> petak</p>
+        
+        <div id="track">
+            <div id="wolf">🐺</div>
+            <div id="human">🧑</div>
+        </div>
+
+        <div id="game-area">
+            <div id="question-box">Memuat soal...</div>
+            <div class="btn-grid" id="btn-container">
+                <!-- Tombol jawaban akan dibuat oleh JavaScript -->
+            </div>
+        </div>
+
+        <div id="game-over">
+            <h2>Game Over! 💀</h2>
+            <p>Serigala telah menangkapmu.</p>
+            <p>Waktu Bertahan: <span id="time-survived">0</span> detik</p>
+            <button id="restart-btn" onclick="startGame()">Main Lagi</button>
+        </div>
+    </div>
+
+    <script>
+        /* === VARIABEL GAME === */
+        let distance = 20; // Jarak awal
+        let timeElapsed = 0; // Detik berlalu
+        let gameActive = true;
+        let correctAnswer = "";
+        let wolfMoveTimer;
+        let gameTickTimer;
+        let currentInterval = 1000; // Kecepatan awal (1000ms = 1 detik)
+
+        /* === REFERENSI ELEMEN DOM === */
+        const distanceDisplay = document.getElementById("distance-display");
+        const wolf = document.getElementById("wolf");
+        const questionBox = document.getElementById("question-box");
+        const btnContainer = document.getElementById("btn-container");
+        const gameOverScreen = document.getElementById("game-over");
+        const gameArea = document.getElementById("game-area");
+        const timeSurvivedDisplay = document.getElementById("time-survived");
+        const rootElement = document.documentElement;
+
+        /* === FUNGSI MEMULAI GAME === */
+        function startGame() {
+            // Reset semua variabel
+            distance = 20;
+            timeElapsed = 0;
+            currentInterval = 1000;
+            gameActive = true;
+            rootElement.style.setProperty('--lightness', '50%'); // Kembalikan hutan menjadi terang
+            
+            // Reset UI
+            gameOverScreen.style.display = "none";
+            gameArea.style.display = "block";
+            updateVisuals();
+            
+            // Hentikan timer lama jika ada
+            clearTimeout(wolfMoveTimer);
+            clearInterval(gameTickTimer);
+
+            // Mulai loop game dan soal
+            gameTickTimer = setInterval(updateTime, 1000);
+            scheduleWolfMove();
+            generateQuestion();
+        }
+
+        /* === FUNGSI PEMBARUAN WAKTU DAN LATAR === */
+        function updateTime() {
+            if (!gameActive) return;
+            timeElapsed++;
+
+            // Ubah latar menjadi semakin gelap seiring berjalannya waktu
+            let newLightness = Math.max(10, 50 - (timeElapsed * 1.5)); 
+            rootElement.style.setProperty('--lightness', `${newLightness}%`);
+        }
+
+        /* === LOGIKA KECEPATAN SERIGALA === */
+        function scheduleWolfMove() {
+            if (!gameActive) return;
+
+            // Hitung kecepatan berdasarkan waktu
+            if (timeElapsed < 5) {
+                currentInterval = 1000; // 0-5 detik: maju tiap 1 detik
+            } else {
+                // Setelah 5 detik: 0.7 detik, lalu perlahan semakin cepat
+                let speedUp = (timeElapsed - 5) * 20; // Makin cepat 20ms setiap detik
+                currentInterval = Math.max(200, 700 - speedUp); // Batas maksimal kecepatan 200ms
+            }
+
+            wolfMoveTimer = setTimeout(() => {
+                if (gameActive) {
+                    distance--; // Serigala maju 1 petak
+                    updateVisuals();
+                    checkGameOver();
+                    scheduleWolfMove(); // Jadwalkan pergerakan berikutnya
+                }
+            }, currentInterval);
+        }
+
+        /* === PEMBARUAN VISUAL JARAK === */
+        function updateVisuals() {
+            distanceDisplay.innerText = distance;
+            // Menghitung posisi serigala di layar. Maksimal lebar div ~95%
+            let maxDistance = 30; // Anggap 30 adalah jarak terjauh untuk layar
+            let wolfPosition = Math.max(0, 95 - (distance * (95/20))); 
+            
+            // Logika terbalik: semakin kecil 'distance', left % semakin besar (mendekati Orang)
+            if (distance <= 0) wolfPosition = 95;
+            wolf.style.left = `${Math.min(95, wolfPosition)}%`;
+        }
+
+        /* === EVALUASI KONDISI KALAH === */
+        function checkGameOver() {
+            if (distance <= 0) {
+                gameActive = false;
+                clearTimeout(wolfMoveTimer);
+                clearInterval(gameTickTimer);
+                gameArea.style.display = "none";
+                gameOverScreen.style.display = "block";
+                timeSurvivedDisplay.innerText = timeElapsed;
+            }
+        }
+
+        /* === GENERATOR SOAL === */
+        function generateQuestion() {
+            btnContainer.innerHTML = ""; // Bersihkan tombol sebelumnya
+            let questionType = Math.floor(Math.random() * 3); // Pilih acak 0, 1, atau 2
+            let options = [];
+
+            if (questionType === 0) {
+                // TIPE 1: Hitung Cepat (Penjumlahan/Pengurangan)
+                let num1 = Math.floor(Math.random() * 50) + 10;
+                let num2 = Math.floor(Math.random() * 20) + 1;
+                let isAddition = Math.random() > 0.5;
+
+                if (isAddition) {
+                    correctAnswer = (num1 + num2).toString();
+                    questionBox.innerHTML = `Berapa hasil dari:<br><b>${num1} + ${num2}</b> ?`;
+                } else {
+                    correctAnswer = (num1 - num2).toString();
+                    questionBox.innerHTML = `Berapa hasil dari:<br><b>${num1} - ${num2}</b> ?`;
+                }
+                options = generateWrongOptions(parseInt(correctAnswer), 3);
+            } 
+            else if (questionType === 1) {
+                // TIPE 2: Identifikasi Bangun Datar CSS
+                const shapes = [
+                    { class: 'circle', name: 'Lingkaran' },
+                    { class: 'square', name: 'Persegi' },
+                    { class: 'triangle', name: 'Segitiga' }
+                ];
+                let chosenShape = shapes[Math.floor(Math.random() * shapes.length)];
+                correctAnswer = chosenShape.name;
+                questionBox.innerHTML = `<div class="shape ${chosenShape.class}"></div><br>Bangun datar apakah ini?`;
+                
+                // Masukkan semua pilihan
+                options = ["Lingkaran", "Persegi", "Segitiga", "Persegi Panjang"].filter(opt => opt !== correctAnswer).slice(0,3);
+            } 
+            else {
+                // TIPE 3: Logika Visual Menghitung Berat
+                let fruitAWeight = (Math.floor(Math.random() * 5) + 1) * 10; // misal 10, 20, 30...
+                let multiplier = Math.floor(Math.random() * 3) + 2; // misal 2, 3, 4
+                let totalWeight = fruitAWeight * multiplier;
+                
+                correctAnswer = fruitAWeight.toString();
+                questionBox.innerHTML = `Jika 1 🍎 = ${multiplier} 🍓, dan berat 1 🍎 = ${totalWeight}g.<br>Berapa berat 1 🍓?`;
+                options = generateWrongOptions(fruitAWeight, 3, 5); // Opsi salah kelipatan 5
+            }
+
+            // Gabungkan opsi benar dan opsi salah, lalu acak
+            options.push(correctAnswer);
+            options.sort(() => Math.random() - 0.5); // Algoritma acak sederhana
+
+            // Buat tombol untuk setiap opsi
+            options.forEach(opt => {
+                let btn = document.createElement("button");
+                btn.className = "answer-btn";
+                btn.innerText = opt;
+                btn.onclick = () => checkAnswer(opt);
+                btnContainer.appendChild(btn);
+            });
+        }
+
+        /* === BANTUAN MEMBUAT PILIHAN SALAH === */
+        function generateWrongOptions(correct, amount, step = 1) {
+            let wrongOptions = new Set();
+            while (wrongOptions.size < amount) {
+                let offset = (Math.floor(Math.random() * 10) + 1) * step;
+                let isPlus = Math.random() > 0.5;
+                let wrongVal = isPlus ? correct + offset : correct - offset;
+                if (wrongVal !== correct && wrongVal > 0) {
+                    wrongOptions.add(wrongVal.toString());
+                }
+            }
+            return Array.from(wrongOptions);
+        }
+
+        /* === EVALUASI JAWABAN === */
+        function checkAnswer(selectedOption) {
+            if (!gameActive) return;
+
+            if (selectedOption === correctAnswer) {
+                distance++; // Benar: Serigala menjauh 1 petak
+            } else {
+                distance--; // Salah: Serigala mendekat 1 petak
+            }
+            
+            updateVisuals();
+            checkGameOver();
+            
+            // Jika masih hidup, langsung ganti soal
+            if (gameActive) {
+                generateQuestion();
+            }
+        }
+
+        // Jalankan game pertama kali saat halaman dimuat
+        window.onload = startGame;
+    </script>
+</body>
+</html>
